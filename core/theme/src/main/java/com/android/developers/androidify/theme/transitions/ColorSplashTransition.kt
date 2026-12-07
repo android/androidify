@@ -23,7 +23,6 @@ import androidx.compose.animation.core.TwoWayConverter
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.size
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -35,8 +34,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.layout.onLayoutRectChanged
 import androidx.compose.ui.spatial.RelativeLayoutBounds
 import androidx.compose.ui.tooling.preview.Preview
@@ -82,19 +81,15 @@ fun ColorSplashTransitionScreen(
             sizeAnimation.animateTo(DpSize.Zero, exitSpec)
             onTransitionFinished()
         }
-        val currentSize = sizeAnimation.value
         Box(
             modifier = Modifier
-                .size(currentSize)
+                .fillMaxSize()
                 .drawBehind {
-                    translate(startPoint.x.toFloat(), startPoint.y.toFloat()) {
-                        translate(-size.width / 2f, -size.height / 2f) {
-                            drawCircle(
-                                color = color,
-                                radius = currentSize.width.value,
-                            )
-                        }
-                    }
+                    drawCircle(
+                        color = color,
+                        radius = sizeAnimation.value.width.value,
+                        center = Offset(startPoint.x.toFloat(), startPoint.y.toFloat()),
+                    )
                 },
         )
     }
