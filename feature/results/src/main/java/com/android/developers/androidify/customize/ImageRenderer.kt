@@ -29,16 +29,15 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.res.imageResource
@@ -127,7 +126,7 @@ fun BackgroundLayout(
             )
         }
 
-        val rotationAnimation by animateFloatAsState(
+        val rotationAnimation = animateFloatAsState(
             targetValue = exportImageCanvas.imageRotation,
             label = "rotation",
             animationSpec = MaterialTheme.motionScheme.slowEffectsSpec(),
@@ -168,7 +167,7 @@ fun BackgroundLayout(
                     }
                 }
                 .then(safeAnimateBounds)
-                .rotate(rotationAnimation),
+                .graphicsLayer { rotationZ = rotationAnimation.value },
         ) {
             val clip = if (exportImageCanvas.selectedBackgroundOption == BackgroundOption.None ||
                 exportImageCanvas.selectedBackgroundOption.aiBackground
