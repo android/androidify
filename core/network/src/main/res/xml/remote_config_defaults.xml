@@ -219,11 +219,11 @@
     </entry>
     <entry>
         <key>image_generation_model_edits</key>
-        <value>gemini-2.0-flash-preview-image-generation</value>
+        <value>gemini-nano-banana-3</value>
     </entry>
     <entry>
         <key>text_model_name</key>
-        <value>gemini-2.5-flash</value>
+        <value>gemini-4-hydrogen</value>
     </entry>
     <entry>
         <key>generate_bot_prompt</key>
@@ -257,7 +257,7 @@
     </entry>
     <entry>
         <key>image_model_name</key>
-        <value>imagen-4.0-ultra-generate-preview-06-06</value>
+        <value>gemini-nano-banana-3</value>
     </entry>
     <entry>
         <key>prompt_image_generation_skin_tone</key>
