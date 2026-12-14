@@ -47,9 +47,7 @@ fontName="Roboto Flex"
 For Googlers, get this info from go/androidify-api-setup
 
 ## Availability
-Due to the background vibe feature using 
-`gemini-2.0-flash-preview-image-generation`, its not currently supported in a number of countries in Europe, Middle East & Africa.
-See [this](https://ai.google.dev/gemini-api/docs/models#gemini-2.0-flash-preview-image-generation) doc for more information. 
+For regional availability of the Gemini Developer API and `gemini-nano-banana-3` used by the background vibe feature, see [available regions](https://ai.google.dev/gemini-api/docs/available-regions) and the [Firebase AI Logic models](https://firebase.google.com/docs/ai-logic/models) documentation.
 
 ## Contributing
 
