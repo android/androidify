@@ -157,7 +157,7 @@ class WatchFaceOnboardingRepository(
     suspend fun sendInstallUpdate(state: WatchFaceInstallationStatus.Complete) {
         val byteArray = ProtoBuf.encodeToByteArray(state)
         val path = WearableConstants.ANDROIDIFY_FINALIZE_TRANSFER_TEMPLATE.format(state.transferId)
-        messageClient.sendMessage(state.validationToken, path, byteArray).await()
+        messageClient.sendMessage(state.otherNodeId, path, byteArray).await()
     }
 
     companion object {
