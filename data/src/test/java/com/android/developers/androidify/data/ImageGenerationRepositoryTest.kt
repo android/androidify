@@ -15,6 +15,8 @@
  */
 package com.android.developers.androidify.data
 
+import com.android.developers.androidify.model.ValidatedDescription
+import com.android.developers.androidify.vertexai.FirebaseAiDataSource
 import com.android.developers.testing.data.TestFileProvider
 import com.android.developers.testing.data.TestGeminiNanoDownloader
 import com.android.developers.testing.data.TestGeminiNanoGenerationDataSource
@@ -28,6 +30,8 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import java.io.File
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertNull
 
 @RunWith(RobolectricTestRunner::class)
 class ImageGenerationRepositoryTest {
@@ -76,5 +80,31 @@ class ImageGenerationRepositoryTest {
 
         val description = repository.getDescriptionFromImage(File(""))
         assertEquals(description.userDescription, "Firebase description")
+    }
+
+    @Test
+    fun blankDescription_isRejected() = runTest {
+        val firebase = object : FirebaseAiDataSource by TestFirebaseAiDataSource(listOf("")) {
+            override suspend fun validatePromptHasEnoughInformation(inputPrompt: String) =
+                ValidatedDescription(true, "  ")
+        }
+        repository = ImageGenerationRepositoryImpl(
+            TestFileProvider(),
+            TestInternetConnectivityManager(true),
+            TestGeminiNanoGenerationDataSource("", TestGeminiNanoDownloader(false)),
+            firebase,
+            TestRemoteConfigDataSource(false),
+            TestLocalSegmentationDataSource(),
+        )
+
+        assertFailsWith<InsufficientInformationException> {
+            repository.generateFromDescription("red hat", "Tan (#BD9A71)")
+        }
+    }
+
+    @Test
+    fun parsesNanoReplies() {
+        assertEquals(true, parseNanoValidation(" \"null\"\n")?.success)
+        assertNull(parseNanoValidation("I think this is fine"))
     }
 }

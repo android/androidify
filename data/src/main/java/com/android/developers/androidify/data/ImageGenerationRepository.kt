@@ -16,19 +16,20 @@
 package com.android.developers.androidify.data
 
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.net.Uri
 import com.android.developers.androidify.RemoteConfigDataSource
 import com.android.developers.androidify.model.ValidatedDescription
 import com.android.developers.androidify.model.ValidatedImage
 import com.android.developers.androidify.ondevice.LocalSegmentationDataSource
 import com.android.developers.androidify.util.LocalFileProvider
+import com.android.developers.androidify.util.decodeFileWithOrientation
 import com.android.developers.androidify.vertexai.FirebaseAiDataSource
 import timber.log.Timber
 import java.io.File
 import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlin.coroutines.cancellation.CancellationException
 
 interface ImageGenerationRepository {
     suspend fun generateFromDescription(description: String, skinTone: String): Bitmap
@@ -56,9 +57,9 @@ internal class ImageGenerationRepositoryImpl @Inject constructor(
         firebaseAiDataSource.validatePromptHasEnoughInformation(inputPrompt)
 
     private suspend fun validateImageIsFullPerson(file: File): ValidatedImage {
-        val bitmap = BitmapFactory.decodeFile(file.absolutePath)
+        val bitmap = decodeImage(file)
         val validateImageResult = if (remoteConfigDataSource.useGeminiNano()) {
-            geminiNanoDataSource.validateImageHasEnoughInformation(bitmap)
+            nanoOrNull { geminiNanoDataSource.validateImageHasEnoughInformation(bitmap) }
         } else {
             null
         }
@@ -66,6 +67,19 @@ internal class ImageGenerationRepositoryImpl @Inject constructor(
         // If validating image with Nano is not successful, fallback to using Firebase AI
         return validateImageResult
             ?: firebaseAiDataSource.validateImageHasEnoughInformation(bitmap)
+    }
+
+    private fun decodeImage(file: File): Bitmap =
+        requireNotNull(decodeFileWithOrientation(file)) { "Could not decode the image" }
+
+    // A Gemini Nano failure returns null, so that the Firebase AI fallback is used.
+    private suspend fun <T> nanoOrNull(block: suspend () -> T?): T? = try {
+        block()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Timber.w(e, "Gemini Nano request failed")
+        null
     }
 
     @Throws(InsufficientInformationException::class)
@@ -76,7 +90,7 @@ internal class ImageGenerationRepositoryImpl @Inject constructor(
         checkInternetConnection()
         if (description.isBlank()) throw InsufficientInformationException()
         val validatedPrompt = validatePromptHasEnoughInformation(description)
-        if (!validatedPrompt.success || validatedPrompt.userDescription == null) {
+        if (!validatedPrompt.success || validatedPrompt.userDescription.isNullOrBlank()) {
             throw InsufficientInformationException()
         }
         return firebaseAiDataSource.generateImageFromPromptAndSkinTone(
@@ -93,9 +107,7 @@ internal class ImageGenerationRepositoryImpl @Inject constructor(
         }
 
         var imageDescription = if (remoteConfigDataSource.useGeminiNano()) {
-            geminiNanoDataSource.generateDescriptivePromptFromImage(
-                BitmapFactory.decodeFile(file.absolutePath),
-            )
+            nanoOrNull { geminiNanoDataSource.generateDescriptivePromptFromImage(decodeImage(file)) }
         } else {
             null
         }
@@ -106,7 +118,7 @@ internal class ImageGenerationRepositoryImpl @Inject constructor(
         if (imageDescription?.success != true) {
             Timber.d("generating image description with Firebase AI Logic")
             imageDescription = firebaseAiDataSource.generateDescriptivePromptFromImage(
-                BitmapFactory.decodeFile(file.absolutePath),
+                decodeImage(file),
             )
         }
 
@@ -119,7 +131,7 @@ internal class ImageGenerationRepositoryImpl @Inject constructor(
     ): Bitmap {
         val imageDescription = getDescriptionFromImage(file)
 
-        if (!imageDescription.success || imageDescription.userDescription == null) {
+        if (!imageDescription.success || imageDescription.userDescription.isNullOrBlank()) {
             throw ImageDescriptionFailedGenerationException()
         }
         return firebaseAiDataSource.generateImageFromPromptAndSkinTone(
@@ -142,10 +154,15 @@ internal class ImageGenerationRepositoryImpl @Inject constructor(
     }
 
     override suspend fun saveImageToExternalStorage(imageUri: Uri): Uri {
+        val mimeType = localFileProvider.getMimeType(imageUri) ?: "image/jpeg"
+        val extension = when (mimeType) {
+            "image/jpeg" -> "jpg"
+            else -> mimeType.substringAfter('/')
+        }
         return localFileProvider.saveUriToSharedStorage(
             imageUri,
-            "androidify_image_original_${UUID.randomUUID()}.png",
-            "image/png",
+            "androidify_image_original_${UUID.randomUUID()}.$extension",
+            mimeType,
         )
     }
 

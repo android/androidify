@@ -71,13 +71,7 @@ internal class GeminiNanoGenerationDataSourceImpl @Inject constructor(
             },
         ).candidates[0].text
 
-        // If the model returns null as the validation error, there was no error found when
-        // validating the image.
-        val successValue = response == "null"
-        return ValidatedImage(
-            successValue,
-            ImageValidationError.entries.find { it.description == response },
-        )
+        return parseNanoValidation(response)
     }
 
     override suspend fun generateDescriptivePromptFromImage(image: Bitmap): ValidatedDescription? {
@@ -97,4 +91,14 @@ internal class GeminiNanoGenerationDataSourceImpl @Inject constructor(
             generatedImageDescription.candidates[0].text,
         )
     }
+}
+
+/**
+ * Parses a Gemini Nano validation reply. The reply "null" means that no error was found. Returns
+ * null if the reply is not recognised, so that the caller can fall back to another model.
+ */
+internal fun parseNanoValidation(text: String?): ValidatedImage? {
+    val value = text?.trim()?.trim('"', '\'', '`', '.')?.lowercase() ?: return null
+    if (value == "null") return ValidatedImage(true, null)
+    return ImageValidationError.entries.find { it.description == value }?.let { ValidatedImage(false, it) }
 }
