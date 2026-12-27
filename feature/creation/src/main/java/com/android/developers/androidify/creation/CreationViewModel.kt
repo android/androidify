@@ -19,6 +19,7 @@ import android.content.Context
 import android.net.Uri
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.graphics.Color
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -45,6 +46,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import timber.log.Timber
+import kotlin.coroutines.cancellation.CancellationException
 
 @HiltViewModel(assistedFactory = CreationViewModel.Factory::class)
 class CreationViewModel @AssistedInject constructor(
@@ -80,6 +82,21 @@ class CreationViewModel @AssistedInject constructor(
     init {
         Timber.d("CreationViewModel init. hashCode: ${hashCode()}")
         onImageSelected(originalImageUrl)
+        consumeGeneratedPromptOnceTyped()
+    }
+
+    /**
+     * Clears the generated prompt once it is in the text field, so that it is not typed again over
+     * the user's edits when the text field is recreated.
+     */
+    private fun consumeGeneratedPromptOnceTyped() {
+        viewModelScope.launch {
+            snapshotFlow { _uiState.value.descriptionText.text.toString() }.collect { text ->
+                _uiState.update {
+                    if (text == it.generatedPrompt) it.copy(generatedPrompt = null) else it
+                }
+            }
+        }
     }
 
     fun onImageSelected(uri: Uri?) {
@@ -114,14 +131,14 @@ class CreationViewModel @AssistedInject constructor(
             try {
                 val prompt = textGenerationRepository.getNextGeneratedBotPrompt()
                 Timber.d("Prompt: $prompt")
-                if (prompt != null) {
-                    _uiState.update {
-                        it.copy(
-                            generatedPrompt = prompt,
-                            promptGenerationInProgress = false,
-                        )
-                    }
+                _uiState.update {
+                    it.copy(
+                        generatedPrompt = prompt ?: it.generatedPrompt,
+                        promptGenerationInProgress = false,
+                    )
                 }
+            } catch (exception: CancellationException) {
+                throw exception
             } catch (exception: Exception) {
                 Timber.e(exception, "Error generating prompt")
                 _uiState.update {
@@ -167,6 +184,8 @@ class CreationViewModel @AssistedInject constructor(
                             screenState = ScreenState.EDIT,
                         )
                     }
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (e: Exception) {
                     handleImageGenerationError(e)
                 }
@@ -214,7 +233,7 @@ class CreationViewModel @AssistedInject constructor(
         promptGenerationJob?.cancel()
         imageGenerationJob?.cancel()
         _uiState.update {
-            it.copy(screenState = ScreenState.EDIT)
+            it.copy(screenState = ScreenState.EDIT, promptGenerationInProgress = false)
         }
     }
 

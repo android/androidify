@@ -21,6 +21,7 @@ import android.annotation.SuppressLint
 import android.content.Intent
 import android.os.ParcelFileDescriptor
 import android.os.PowerManager
+import android.util.Log
 import androidx.core.net.toUri
 import com.android.developers.androidify.MainActivity
 import com.android.developers.androidify.data.WatchFacePushStateManager
@@ -33,6 +34,7 @@ import com.android.developers.androidify.wear.common.WatchFaceInstallError
 import com.android.developers.androidify.wear.common.WatchFaceInstallationStatus
 import com.android.developers.androidify.wear.common.WearableConstants
 import com.android.developers.androidify.wear.common.WearableConstants.TRANSFER_TIMEOUT_MS
+import com.google.android.gms.common.api.ApiException
 import com.google.android.gms.tasks.Task
 import com.google.android.gms.tasks.Tasks
 import com.google.android.gms.wearable.ChannelClient
@@ -146,14 +148,16 @@ class AndroidifyDataListenerService : WearableListenerService() {
                             channelClient.registerChannelCallback(channel, callback).await()
                             channelClient.receiveFile(channel, tempFile.toUri(), false)
 
-                            val finalResult = resultChannel.receive()
-
-                            if (finalResult == WatchFaceInstallError.NO_ERROR) {
+                            val transferResult = resultChannel.receive()
+                            // Report the install result, not only the result of the transfer.
+                            val finalResult = if (transferResult == WatchFaceInstallError.NO_ERROR) {
                                 installAndSetWatchFace(
                                     tempFile,
                                     transferState.validationToken,
                                     transferState.activationStrategy,
                                 )
+                            } else {
+                                transferResult
                             }
 
                             if (continuation.isActive) {
@@ -193,31 +197,38 @@ class AndroidifyDataListenerService : WearableListenerService() {
         val canProceed = isTransferInProgress.compareAndSet(false, true)
 
         val response = runBlocking {
-            if (canProceed) {
-                launchWatchFaceGuidance()
+            try {
+                if (canProceed) {
+                    launchWatchFaceGuidance()
 
-                // The activation strategy is determined *before* the watch is transferred and
-                // installed, because installing / changing watch faces can lead to temporary
-                // inaccuracy in the Watch Face Push API reporting whether the app has the
-                // active watch face or not. So this is determined ahead of time and stored.
-                val strategy = watchFaceOnboardingRepository.getWatchFaceActivationStrategy()
+                    // The activation strategy is determined *before* the watch is transferred and
+                    // installed, because installing / changing watch faces can lead to temporary
+                    // inaccuracy in the Watch Face Push API reporting whether the app has the
+                    // active watch face or not. So this is determined ahead of time and stored.
+                    val strategy = watchFaceOnboardingRepository.getWatchFaceActivationStrategy()
 
-                watchFacePushStateManager.setWatchFaceInstallationStatus(
-                    WatchFaceInstallationStatus.Receiving(
-                        activationStrategy = strategy,
-                        transferId = initialRequest.transferId,
-                        validationToken = initialRequest.token,
-                        otherNodeId = nodeId,
-                    ),
-                )
+                    watchFacePushStateManager.setWatchFaceInstallationStatus(
+                        WatchFaceInstallationStatus.Receiving(
+                            activationStrategy = strategy,
+                            transferId = initialRequest.transferId,
+                            validationToken = initialRequest.token,
+                            otherNodeId = nodeId,
+                        ),
+                    )
 
-                // A timeout job is started in case, having initiated the transfer, the phone
-                // does not follow up by actually sending the watch face APK payload.
-                transferTimeoutJob = serviceScope.launch {
-                    configureTransferTimeout(initialRequest, nodeId, strategy)
+                    // A timeout job is started in case, having initiated the transfer, the phone
+                    // does not follow up by actually sending the watch face APK payload.
+                    transferTimeoutJob = serviceScope.launch {
+                        configureTransferTimeout(initialRequest, nodeId, strategy)
+                    }
                 }
+                InitialResponse(proceed = canProceed)
+            } catch (e: Exception) {
+                Log.e(TAG, "Transfer setup failed", e)
+                // Release the lock so that the next transfer is not rejected.
+                if (canProceed) isTransferInProgress.store(false)
+                InitialResponse(proceed = false)
             }
-            InitialResponse(proceed = canProceed)
         }
         return Tasks.forResult(ProtoBuf.encodeToByteArray(response))
     }
@@ -238,14 +249,20 @@ class AndroidifyDataListenerService : WearableListenerService() {
                     otherNodeId = nodeId,
                 ),
             )
-            isTransferInProgress.store(false)
         }
+        // This job is cancelled once a transfer starts, so reaching this point means that no
+        // transfer is running.
+        isTransferInProgress.store(false)
     }
 
     private suspend fun sendInstallResponse(nodeId: String, state: WatchFaceInstallationStatus.Complete) {
         val byteArray = ProtoBuf.encodeToByteArray(state)
         val path = WearableConstants.ANDROIDIFY_FINALIZE_TRANSFER_TEMPLATE.format(state.transferId)
-        messageClient.sendMessage(nodeId, path, byteArray).await()
+        try {
+            messageClient.sendMessage(nodeId, path, byteArray).await()
+        } catch (e: ApiException) {
+            Log.w(TAG, "Could not send install response", e)
+        }
     }
 
     /**
@@ -254,7 +271,9 @@ class AndroidifyDataListenerService : WearableListenerService() {
      */
     private suspend fun installAndSetWatchFace(apkFile: File, token: String, strategy: WatchFaceActivationStrategy): WatchFaceInstallError {
         return FileInputStream(apkFile).use { stream ->
-            val installResult = watchFaceOnboardingRepository.updateOrInstallWatchFace(ParcelFileDescriptor.dup(stream.fd), token)
+            val installResult = ParcelFileDescriptor.dup(stream.fd).use { descriptor ->
+                watchFaceOnboardingRepository.updateOrInstallWatchFace(descriptor, token)
+            }
             if (installResult == WatchFaceInstallError.NO_ERROR) {
                 if (strategy == WatchFaceActivationStrategy.CALL_SET_ACTIVE_NO_USER_ACTION) {
                     watchFaceOnboardingRepository.setActiveWatchFace()

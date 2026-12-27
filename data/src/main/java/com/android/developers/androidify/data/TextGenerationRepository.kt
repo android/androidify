@@ -61,7 +61,10 @@ class TextGenerationRepositoryImpl @Inject constructor(
 
         val nanoResult = if (remoteConfigDataSource.useGeminiNano()) {
             // If Gemini Nano is not available, it will return null
-            geminiNanoDataSource.generatePrompt(prompt)
+            // The prompt asks for a list, but the Nano reply is used as one description.
+            geminiNanoDataSource.generatePrompt(
+                "$prompt\nIgnore the count above. Return exactly one description and nothing else.",
+            )
         } else {
             null
         }

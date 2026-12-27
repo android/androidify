@@ -50,4 +50,6 @@ class EmptyWatchFaceInstallationRepositoryImpl @Inject constructor() : WatchFace
     override suspend fun prepareForTransfer() { }
 
     override suspend fun installAndroidify(nodeId: String) { }
+
+    override suspend fun reportInstallationError(nodeId: String, error: WatchFaceInstallError) { }
 }

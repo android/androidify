@@ -19,6 +19,7 @@ import android.app.Application
 import android.content.ContentValues
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.media.ExifInterface
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
@@ -48,6 +49,7 @@ interface LocalFileProvider {
     @WorkerThread
     suspend fun saveToSharedStorage(file: File, fileName: String, mimeType: String): Uri
     fun sharingUriForFile(file: File): Uri
+    fun getMimeType(uri: Uri): String?
 
     @WorkerThread
     suspend fun copyToInternalStorage(uri: Uri): File
@@ -98,7 +100,9 @@ class LocalFileProviderImpl @Inject constructor(
         mimeType: String,
     ): Uri = withContext(ioDispatcher) {
         val (uri, contentValues) = createSharedStorageEntry(fileName, mimeType)
-        saveFileToUri(file, uri)
+        deleteEntryOnFailure(uri) {
+            saveFileToUri(file, uri)
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             contentValues.put(MediaStore.Images.ImageColumns.IS_PENDING, 0)
         }
@@ -112,11 +116,13 @@ class LocalFileProviderImpl @Inject constructor(
         mimeType: String,
     ): Uri = withContext(ioDispatcher) {
         val (newUri, contentValues) = createSharedStorageEntry(fileName, mimeType)
-        application.contentResolver.openOutputStream(newUri)?.use { outputStream ->
-            application.contentResolver.openInputStream(inputUri)?.use { inputStream ->
-                inputStream.copyTo(outputStream)
-            }
-        } ?: throw IOException("Failed to open output stream.")
+        deleteEntryOnFailure(newUri) {
+            application.contentResolver.openOutputStream(newUri)?.use { outputStream ->
+                application.contentResolver.openInputStream(inputUri)?.use { inputStream ->
+                    inputStream.copyTo(outputStream)
+                }
+            } ?: throw IOException("Failed to copy to the new entry.")
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             contentValues.put(MediaStore.Images.ImageColumns.IS_PENDING, 0)
         }
@@ -127,14 +133,30 @@ class LocalFileProviderImpl @Inject constructor(
     override suspend fun loadBitmapFromUri(uri: Uri): Bitmap? {
         return withContext(ioDispatcher) {
             try {
-                application.contentResolver.openInputStream(uri)?.use {
-                    return@withContext BitmapFactory.decodeStream(it)
+                val bitmap = application.contentResolver.openInputStream(uri)?.use {
+                    BitmapFactory.decodeStream(it)
                 }
-                null
+                bitmap?.let { decoded ->
+                    application.contentResolver.openInputStream(uri)?.use {
+                        decoded.applyExifOrientation(ExifInterface(it))
+                    } ?: decoded
+                }
             } catch (e: Exception) {
                 e.printStackTrace()
                 null
             }
+        }
+    }
+
+    override fun getMimeType(uri: Uri): String? = application.contentResolver.getType(uri)
+
+    /** Removes the new MediaStore entry if writing to it fails, so no empty entry is left. */
+    private fun deleteEntryOnFailure(uri: Uri, write: () -> Unit) {
+        try {
+            write()
+        } catch (e: Exception) {
+            application.contentResolver.delete(uri, null, null)
+            throw e
         }
     }
 
@@ -192,7 +214,7 @@ class LocalFileProviderImpl @Inject constructor(
             file.outputStream().use { outputStream ->
                 inputStream.copyTo(outputStream)
             }
-        }
+        } ?: throw IOException("Unable to open $uri")
         return@withContext file
     }
 }

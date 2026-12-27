@@ -31,7 +31,6 @@ import com.android.developers.androidify.util.LocalFileProvider
 import com.android.developers.androidify.watchface.WatchFaceAsset
 import com.android.developers.androidify.watchface.transfer.WatchFaceInstallationRepository
 import com.android.developers.androidify.wear.common.WatchFaceInstallError
-import com.android.developers.androidify.wear.common.WatchFaceInstallationStatus
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedFactory
 import dagger.assisted.AssistedInject
@@ -44,9 +43,11 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import timber.log.Timber
 import kotlin.collections.isNotEmpty
+import kotlin.coroutines.cancellation.CancellationException
 
 @HiltViewModel(assistedFactory = CustomizeExportViewModel.Factory::class)
 class CustomizeExportViewModel @AssistedInject constructor(
@@ -86,6 +87,7 @@ class CustomizeExportViewModel @AssistedInject constructor(
     )
 
     private var transferJob: Job? = null
+    private var backgroundJob: Job? = null
 
     private var _snackbarHostState = MutableStateFlow(SnackbarHostState())
 
@@ -136,20 +138,27 @@ class CustomizeExportViewModel @AssistedInject constructor(
 
     fun shareClicked() {
         viewModelScope.launch {
-            val exportImageCanvas = state.value.exportImageCanvas
-            val resultBitmap =
-                composableBitmapRenderer.renderComposableToBitmap(exportImageCanvas.canvasSize) {
-                    ImageResult(
-                        exportImageCanvas = exportImageCanvas,
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                }
-            if (resultBitmap != null) {
-                val imageFileUri = imageGenerationRepository.saveImage(resultBitmap)
+            try {
+                val exportImageCanvas = state.value.exportImageCanvas
+                val resultBitmap =
+                    composableBitmapRenderer.renderComposableToBitmap(exportImageCanvas.canvasSize) {
+                        ImageResult(
+                            exportImageCanvas = exportImageCanvas,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
+                if (resultBitmap != null) {
+                    val imageFileUri = imageGenerationRepository.saveImage(resultBitmap)
 
-                _state.update {
-                    it.copy(savedUri = imageFileUri)
+                    _state.update {
+                        it.copy(savedUri = imageFileUri)
+                    }
                 }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Timber.e(e, "Export failed")
+                snackbarHostState.value.showSnackbar("Could not save image")
             }
         }
     }
@@ -209,11 +218,14 @@ class CustomizeExportViewModel @AssistedInject constructor(
                         ),
                     )
                 }
+                // A result for an earlier choice must not replace this one.
+                backgroundJob?.cancel()
                 if (backgroundOption.aiBackground) {
                     triggerAiBackgroundGeneration(backgroundOption)
                 } else {
                     _state.update {
                         it.copy(
+                            showImageEditProgress = false,
                             exportImageCanvas = it.exportImageCanvas.copy(imageWithEdit = null),
                         )
                     }
@@ -256,7 +268,7 @@ class CustomizeExportViewModel @AssistedInject constructor(
     }
 
     private fun triggerAiBackgroundGeneration(backgroundOption: BackgroundOption) {
-        viewModelScope.launch {
+        backgroundJob = viewModelScope.launch {
             if (backgroundOption.prompt == null) {
                 _state.update {
                     it.copy(
@@ -282,42 +294,51 @@ class CustomizeExportViewModel @AssistedInject constructor(
                         exportImageCanvas = it.exportImageCanvas.copy(imageWithEdit = bitmap),
                     )
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 Timber.e(e, "Image generation failed")
                 snackbarHostState.value.showSnackbar("Background vibe generation failed")
             } finally {
-                _state.update { it.copy(showImageEditProgress = false) }
+                if (isActive) _state.update { it.copy(showImageEditProgress = false) }
             }
         }
     }
 
     fun downloadClicked() {
         viewModelScope.launch {
-            val exportImageCanvas = state.value.exportImageCanvas
-            val resultBitmap = composableBitmapRenderer.renderComposableToBitmap(exportImageCanvas.canvasSize) {
-                ImageResult(
-                    exportImageCanvas = exportImageCanvas,
-                    modifier = Modifier.fillMaxSize(),
-                )
-            }
-            val originalImage = state.value.originalImageUrl
-            if (originalImage != null) {
-                try {
-                    val savedOriginalUri =
-                        imageGenerationRepository.saveImageToExternalStorage(originalImage)
-                    _state.update {
-                        it.copy(externalOriginalSavedUri = savedOriginalUri)
+            try {
+                val exportImageCanvas = state.value.exportImageCanvas
+                val resultBitmap = composableBitmapRenderer.renderComposableToBitmap(exportImageCanvas.canvasSize) {
+                    ImageResult(
+                        exportImageCanvas = exportImageCanvas,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+                val originalImage = state.value.originalImageUrl
+                if (originalImage != null) {
+                    try {
+                        val savedOriginalUri =
+                            imageGenerationRepository.saveImageToExternalStorage(originalImage)
+                        _state.update {
+                            it.copy(externalOriginalSavedUri = savedOriginalUri)
+                        }
+                    } catch (exception: Exception) {
+                        Timber.d(exception, "Original image save failed: ")
                     }
-                } catch (exception: Exception) {
-                    Timber.d(exception, "Original image save failed: ")
                 }
-            }
-            if (resultBitmap != null) {
-                val imageUri = imageGenerationRepository.saveImageToExternalStorage(resultBitmap)
-                _state.update {
-                    it.copy(externalSavedUri = imageUri)
+                if (resultBitmap != null) {
+                    val imageUri = imageGenerationRepository.saveImageToExternalStorage(resultBitmap)
+                    _state.update {
+                        it.copy(externalSavedUri = imageUri)
+                    }
+                    snackbarHostState.value.showSnackbar("Download complete")
                 }
-                snackbarHostState.value.showSnackbar("Download complete")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Timber.e(e, "Export failed")
+                snackbarHostState.value.showSnackbar("Could not save image")
             }
         }
     }
@@ -387,21 +408,20 @@ class CustomizeExportViewModel @AssistedInject constructor(
         val watch = state.value.connectedWatch
         if (watch != null && bitmap != null) {
             transferJob = viewModelScope.launch(Dispatchers.Default) {
-                watchfaceInstallationRepository.prepareForTransfer()
-                val wfBitmap = imageGenerationRepository.removeBackground(bitmap)
-                val response = watchfaceInstallationRepository
-                    .createAndTransferWatchFace(watch, watchFaceToInstall, wfBitmap)
+                val result = try {
+                    watchfaceInstallationRepository.prepareForTransfer()
+                    val wfBitmap = imageGenerationRepository.removeBackground(bitmap)
+                    watchfaceInstallationRepository
+                        .createAndTransferWatchFace(watch, watchFaceToInstall, wfBitmap)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Timber.e(e, "Watch face install failed")
+                    WatchFaceInstallError.WATCH_FACE_INSTALL_ERROR
+                }
 
-                if (response != WatchFaceInstallError.NO_ERROR) {
-                    _state.update {
-                        it.copy(
-                            watchFaceInstallationStatus = WatchFaceInstallationStatus.Complete(
-                                success = false,
-                                installError = response,
-                                otherNodeId = watch.nodeId,
-                            ),
-                        )
-                    }
+                if (result != WatchFaceInstallError.NO_ERROR) {
+                    watchfaceInstallationRepository.reportInstallationError(watch.nodeId, result)
                 }
             }
         }
@@ -424,6 +444,7 @@ class CustomizeExportViewModel @AssistedInject constructor(
                         exportImageCanvas = it.exportImageCanvas.copy(imageBitmap = bitmap),
                     )
                 }
+                if (bitmap == null) _snackbarHostState.value.showSnackbar("Could not load image.")
             } catch (e: Exception) {
                 Timber.e(e, "Could not load Bitmap from the URI due to ${e.message}")
                 _snackbarHostState.value.showSnackbar("Could not load image.")

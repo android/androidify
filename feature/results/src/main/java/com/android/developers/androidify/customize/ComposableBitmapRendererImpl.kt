@@ -89,11 +89,13 @@ class ComposableBitmapRendererImpl @Inject constructor(private val application: 
                 DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY,
             )
 
-        val result = callback(virtualDisplay!!.display)
-        virtualDisplay.release()
-        surface.release()
-        texture.release()
-        return result
+        return try {
+            callback(virtualDisplay!!.display)
+        } finally {
+            virtualDisplay?.release()
+            surface.release()
+            texture.release()
+        }
     }
 
     override suspend fun renderComposableToBitmap(canvasSize: Size, composableContent: @Composable () -> Unit): Bitmap? {
@@ -183,32 +185,34 @@ class ComposableBitmapRendererImpl @Inject constructor(private val application: 
         presentation.setContentView(composeView, composeView.layoutParams)
         presentation.show()
 
-        val androidBitmap = suspendCancellableCoroutine { continuation ->
-            composeView.setContent {
-                val coroutineScope = rememberCoroutineScope()
-                val graphicsLayer = rememberGraphicsLayer()
-                Box(
-                    modifier = Modifier
-                        .size(size)
-                        .drawWithContent {
-                            graphicsLayer.record {
-                                this@drawWithContent.drawContent()
-                            }
-                            drawLayer(graphicsLayer)
-                        },
-                ) {
-                    CaptureComposableScope(
-                        capture = {
-                            coroutineScope.launch {
-                                val composeImageBitmap = graphicsLayer.toImageBitmap()
-                                continuation.resumeWith(Result.success(composeImageBitmap.asAndroidBitmap()))
-                            }
-                        },
-                    ).content()
+        return try {
+            suspendCancellableCoroutine { continuation ->
+                composeView.setContent {
+                    val coroutineScope = rememberCoroutineScope()
+                    val graphicsLayer = rememberGraphicsLayer()
+                    Box(
+                        modifier = Modifier
+                            .size(size)
+                            .drawWithContent {
+                                graphicsLayer.record {
+                                    this@drawWithContent.drawContent()
+                                }
+                                drawLayer(graphicsLayer)
+                            },
+                    ) {
+                        CaptureComposableScope(
+                            capture = {
+                                coroutineScope.launch {
+                                    val composeImageBitmap = graphicsLayer.toImageBitmap()
+                                    continuation.resumeWith(Result.success(composeImageBitmap.asAndroidBitmap()))
+                                }
+                            },
+                        ).content()
+                    }
                 }
             }
+        } finally {
+            presentation.dismiss()
         }
-        presentation.dismiss()
-        return androidBitmap
     }
 }

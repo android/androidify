@@ -23,6 +23,7 @@ import kotlinx.coroutines.test.runTest
 import org.junit.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class TextGenerationRepositoryImplTest {
 
@@ -164,5 +165,25 @@ class TextGenerationRepositoryImplTest {
 
         val prompt = repository.getNextGeneratedBotPrompt()
         assertNull(prompt)
+    }
+
+    @Test
+    fun `Nano is asked for a single description`() = runTest {
+        var sent = ""
+        val delegate = TestGeminiNanoGenerationDataSource("one", TestGeminiNanoDownloader(true))
+        val nano = object : GeminiNanoGenerationDataSource by delegate {
+            override suspend fun generatePrompt(prompt: String): String {
+                sent = prompt
+                return "one"
+            }
+        }
+        val repository = TextGenerationRepositoryImpl(
+            TestRemoteConfigDataSource(true),
+            nano,
+            TestFirebaseAiDataSource(emptyList()),
+        )
+
+        assertEquals("one", repository.getNextGeneratedBotPrompt())
+        assertTrue(sent.contains("exactly one description"))
     }
 }

@@ -15,7 +15,6 @@
  */
 package com.android.developers.androidify.data
 
-import android.graphics.BitmapFactory
 import android.net.Uri
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.draganddrop.DragAndDropEvent
@@ -25,8 +24,10 @@ import androidx.compose.ui.draganddrop.toAndroidDragEvent
 import androidx.lifecycle.lifecycleScope
 import com.android.developers.androidify.util.LocalFileProvider
 import kotlinx.coroutines.launch
-import java.util.UUID
+import timber.log.Timber
+import java.io.File
 import javax.inject.Inject
+import kotlin.coroutines.cancellation.CancellationException
 
 interface DropBehaviourFactory {
     fun shouldStartDragAndDrop(event: DragAndDropEvent): Boolean
@@ -79,16 +80,16 @@ class DropBehaviourFactoryImpl @Inject constructor(val localFileProvider: LocalF
                     if (permission != null) {
                         try {
                             val inputUri = targetEvent.clipData.getItemAt(0).uri
-                            activity.contentResolver.openInputStream(inputUri)?.use { inputStream ->
-                                val bitmap = BitmapFactory.decodeStream(inputStream)
-
-                                bitmap?.let {
-                                    val cacheFile =
-                                        localFileProvider.createCacheFile("dropped_image_${UUID.randomUUID()}.jpg")
-                                    localFileProvider.saveBitmapToFile(bitmap, cacheFile)
-                                    onImageDropped(localFileProvider.sharingUriForFile(cacheFile))
-                                }
-                            }
+                            // Copy the bytes without decoding them. This keeps the EXIF data and
+                            // avoids decoding a large image on the main thread.
+                            val copy = localFileProvider.copyToInternalStorage(inputUri)
+                            val renamed = File("${copy.path}.jpg")
+                            val file = if (copy.renameTo(renamed)) renamed else copy
+                            onImageDropped(localFileProvider.sharingUriForFile(file))
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            Timber.e(e, "Could not read dropped image")
                         } finally {
                             permission.release()
                         }

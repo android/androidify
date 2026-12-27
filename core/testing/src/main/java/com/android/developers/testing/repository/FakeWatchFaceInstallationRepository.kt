@@ -82,6 +82,11 @@ class FakeWatchFaceInstallationRepository : WatchFaceInstallationRepository {
 
     override suspend fun installAndroidify(nodeId: String) { }
 
+    override suspend fun reportInstallationError(nodeId: String, error: WatchFaceInstallError) {
+        _watchFaceInstallationStatus.value =
+            WatchFaceInstallationStatus.Complete(success = false, installError = error, otherNodeId = nodeId)
+    }
+
     private fun generateTransferId() = UUID.randomUUID().toString().take(8)
 
     public fun setWatchAsConnected() {

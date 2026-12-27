@@ -21,7 +21,7 @@ import androidx.core.app.ShareCompat
 
 fun shareImage(context: Context, uri: Uri) {
     ShareCompat.IntentBuilder(context)
-        .setType("image/jpeg")
+        .setType("image/png")
         .addStream(uri)
         .setChooserTitle(context.getString(R.string.share_text))
         .startChooser()

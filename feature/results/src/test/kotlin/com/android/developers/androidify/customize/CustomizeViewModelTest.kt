@@ -17,8 +17,11 @@
 
 package com.android.developers.androidify.customize
 
+import android.graphics.Bitmap
 import android.net.Uri
+import androidx.core.graphics.createBitmap
 import androidx.test.core.app.ApplicationProvider
+import com.android.developers.androidify.wear.common.WatchFaceInstallationStatus
 import com.android.developers.testing.data.TestFileProvider
 import com.android.developers.testing.data.bitmapSample
 import com.android.developers.testing.network.TestRemoteConfigDataSource
@@ -26,6 +29,7 @@ import com.android.developers.testing.repository.FakeImageGenerationRepository
 import com.android.developers.testing.repository.FakeWatchFaceInstallationRepository
 import com.android.developers.testing.util.FakeComposableBitmapRenderer
 import com.android.developers.testing.util.MainDispatcherRule
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -38,6 +42,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import java.io.IOException
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -235,4 +240,64 @@ class CustomizeViewModelTest {
         assertTrue(toolState.options.size > 5)
         assertTrue(toolState.options.any { it.aiBackground })
     }
+
+    @Test
+    fun downloadClicked_saveFails_showsSnackbar() = runTest {
+        val images = FakeImageGenerationRepository().apply { exceptionToThrow = IOException("disk full") }
+        val viewModel = createViewModel(images)
+
+        viewModel.downloadClicked()
+
+        assertEquals(
+            "Could not save image",
+            viewModel.snackbarHostState.value.currentSnackbarData?.visuals?.message,
+        )
+    }
+
+    @Test
+    fun installWatchFace_preparationFails_showsError() = runTest {
+        val watchRepository = FakeWatchFaceInstallationRepository().apply { setWatchAsConnected() }
+        val images = FakeImageGenerationRepository().apply {
+            removeBackgroundException = IllegalStateException("Subject not found")
+        }
+        val viewModel = createViewModel(images, watchRepository)
+        backgroundScope.launch(UnconfinedTestDispatcher()) { viewModel.state.collect {} }
+        viewModel.loadWatchFaces()
+
+        viewModel.installWatchFace()
+
+        val state = viewModel.state.first {
+            it.watchFaceInstallationStatus is WatchFaceInstallationStatus.Complete
+        }
+        assertFalse((state.watchFaceInstallationStatus as WatchFaceInstallationStatus.Complete).success)
+    }
+
+    @Test
+    fun lateBackground_isIgnoredAfterNewSelection() = runTest {
+        val gate = CompletableDeferred<Bitmap>()
+        val viewModel = createViewModel(FakeImageGenerationRepository().apply { backgroundGate = gate })
+        backgroundScope.launch(UnconfinedTestDispatcher()) { viewModel.state.collect {} }
+        viewModel.changeSelectedTool(CustomizeTool.Background)
+        viewModel.selectedToolStateChanged(BackgroundToolState(selectedToolOption = BackgroundOption.Chef))
+        viewModel.selectedToolStateChanged(BackgroundToolState(selectedToolOption = BackgroundOption.None))
+
+        gate.complete(createBitmap(1, 1))
+        advanceUntilIdle()
+
+        assertNull(viewModel.state.value.exportImageCanvas.imageWithEdit)
+    }
+
+    private fun createViewModel(
+        images: FakeImageGenerationRepository,
+        watchRepository: FakeWatchFaceInstallationRepository = FakeWatchFaceInstallationRepository(),
+    ) = CustomizeExportViewModel(
+        fakeUri,
+        originalFakeUri,
+        images,
+        composableBitmapRenderer = FakeComposableBitmapRenderer(),
+        watchfaceInstallationRepository = watchRepository,
+        localFileProvider = TestFileProvider(),
+        remoteConfigDataSource = TestRemoteConfigDataSource(true),
+        application = ApplicationProvider.getApplicationContext(),
+    )
 }

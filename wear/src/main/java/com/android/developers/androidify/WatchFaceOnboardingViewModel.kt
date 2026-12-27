@@ -33,6 +33,7 @@ package com.android.developers.androidify
  * limitations under the License.
  */
 
+import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
@@ -43,6 +44,7 @@ import com.android.developers.androidify.watchfacepush.WatchFaceOnboardingReposi
 import com.android.developers.androidify.wear.common.WatchFaceActivationStrategy
 import com.android.developers.androidify.wear.common.WatchFaceInstallationStatus
 import com.google.accompanist.permissions.ExperimentalPermissionsApi
+import com.google.android.gms.common.api.ApiException
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -92,7 +94,11 @@ class WatchFaceOnboardingViewModel(
                     validationToken = currentState.validationToken,
                 )
                 watchFaceOnboardingRepository.setWatchFaceTransferState(newStatus)
-                watchFaceOnboardingRepository.sendInstallUpdate(newStatus)
+                try {
+                    watchFaceOnboardingRepository.sendInstallUpdate(newStatus)
+                } catch (e: ApiException) {
+                    Log.w(TAG, "Could not update the phone", e)
+                }
             }
         }
     }

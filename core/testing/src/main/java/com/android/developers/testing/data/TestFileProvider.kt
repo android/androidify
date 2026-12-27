@@ -26,6 +26,8 @@ import java.io.File
  * It does not perform any actual file operations.
  */
 class TestFileProvider : LocalFileProvider {
+    override fun getMimeType(uri: Uri): String? = null
+
     override suspend fun saveBitmapToFile(
         bitmap: Bitmap,
         file: File,

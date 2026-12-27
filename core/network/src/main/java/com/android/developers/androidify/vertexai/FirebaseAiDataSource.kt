@@ -36,6 +36,7 @@ import com.google.firebase.ai.type.content
 import com.google.firebase.ai.type.generationConfig
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -188,7 +189,7 @@ class FirebaseAiDataSourceImpl @Inject constructor(
         val response = generativeModel.generateContent(prompt)
         val jsonResponse = Json.parseToJsonElement(response.text!!)
         val isSuccess = jsonResponse.jsonObject["success"]?.jsonPrimitive?.booleanOrNull == true
-        val userDescription = jsonResponse.jsonObject["user_description"]?.jsonPrimitive?.content
+        val userDescription = jsonResponse.jsonObject["user_description"]?.jsonPrimitive?.contentOrNull
         return ValidatedDescription(isSuccess, userDescription)
     }
 
@@ -223,7 +224,7 @@ class FirebaseAiDataSourceImpl @Inject constructor(
         )
         val jsonResponse = Json.parseToJsonElement(response.text!!)
         val isSuccess = jsonResponse.jsonObject["success"]?.jsonPrimitive?.booleanOrNull == true
-        val userDescription = jsonResponse.jsonObject["user_description"]?.jsonPrimitive?.content
+        val userDescription = jsonResponse.jsonObject["user_description"]?.jsonPrimitive?.contentOrNull
         return ValidatedDescription(isSuccess, userDescription)
     }
 
