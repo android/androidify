@@ -21,10 +21,13 @@ import androidx.core.graphics.createBitmap
 import androidx.core.net.toUri
 import com.android.developers.androidify.data.ImageGenerationRepository
 import com.android.developers.androidify.model.ValidatedDescription
+import kotlinx.coroutines.CompletableDeferred
 import java.io.File
 
 class FakeImageGenerationRepository : ImageGenerationRepository {
     var exceptionToThrow: Exception? = null
+    var removeBackgroundException: Exception? = null
+    var backgroundGate: CompletableDeferred<Bitmap>? = null
 
     override suspend fun generateFromDescription(
         description: String,
@@ -65,10 +68,11 @@ class FakeImageGenerationRepository : ImageGenerationRepository {
         image: Bitmap,
         backgroundPrompt: String,
     ): Bitmap {
-        return createBitmap(1, 1)
+        return backgroundGate?.await() ?: createBitmap(1, 1)
     }
 
     override suspend fun removeBackground(image: Bitmap): Bitmap {
+        removeBackgroundException?.let { throw it }
         return createBitmap(1, 1)
     }
 }

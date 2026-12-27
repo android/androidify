@@ -77,6 +77,11 @@ interface WatchFaceInstallationRepository {
     suspend fun prepareForTransfer()
 
     suspend fun installAndroidify(nodeId: String)
+
+    /**
+     * Publishes a failure that happened on the phone to [watchFaceInstallationUpdates].
+     */
+    suspend fun reportInstallationError(nodeId: String, error: WatchFaceInstallError)
 }
 
 class WatchFaceInstallationRepositoryImpl @Inject constructor(
@@ -139,6 +144,12 @@ class WatchFaceInstallationRepositoryImpl @Inject constructor(
 
     override suspend fun prepareForTransfer() {
         manualStatusUpdates.tryEmit(WatchFaceInstallationStatus.Preparing)
+    }
+
+    override suspend fun reportInstallationError(nodeId: String, error: WatchFaceInstallError) {
+        manualStatusUpdates.tryEmit(
+            WatchFaceInstallationStatus.Complete(success = false, installError = error, otherNodeId = nodeId),
+        )
     }
 
     override suspend fun installAndroidify(nodeId: String) {

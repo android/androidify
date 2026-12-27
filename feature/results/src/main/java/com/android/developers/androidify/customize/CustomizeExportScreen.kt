@@ -514,7 +514,6 @@ private fun BotActionsButtonRow(
                     } else {
                         externalStoragePermission.launchPermissionRequest()
                     }
-                    externalStoragePermission.launchPermissionRequest()
                 } else {
                     onDownloadClicked()
                 }

@@ -28,6 +28,7 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 import kotlinx.serialization.ExperimentalSerializationApi
 import javax.inject.Inject
@@ -68,7 +69,11 @@ class WearDeviceRepositoryImpl @Inject constructor(
                 CapabilityClient.OnCapabilityChangedListener { capabilityInfo ->
                     val installedDevicesUpdated = capabilityInfo.nodes.toSet()
 
-                    trySend(selectConnectedDevice(installedDevicesUpdated, allDevices))
+                    // Read the connected devices again, as they may have changed.
+                    launch {
+                        val devices = nodeClient.connectedNodes.await().toSet()
+                        trySend(selectConnectedDevice(installedDevicesUpdated, devices))
+                    }
                 }
             capabilityClient.addListener(capabilityListener, ANDROIDIFY_INSTALLED_WEAR)
         } else {
