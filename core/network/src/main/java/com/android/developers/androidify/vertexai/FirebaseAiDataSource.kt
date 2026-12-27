@@ -60,7 +60,7 @@ class FirebaseAiDataSourceImpl @Inject constructor(
         jsonSchema: Schema,
         temperature: Float? = null,
     ): GenerativeModel {
-        return Firebase.ai(backend = GenerativeBackend.vertexAI()).generativeModel(
+        return Firebase.ai(backend = GenerativeBackend.agentPlatform()).generativeModel(
             modelName = remoteConfigDataSource.textModelName(),
             generationConfig = generationConfig {
                 responseMimeType = "application/json"
@@ -78,7 +78,7 @@ class FirebaseAiDataSourceImpl @Inject constructor(
     }
 
     private fun createGenerativeImageModel(): GenerativeModel {
-        return Firebase.ai(backend = GenerativeBackend.vertexAI()).generativeModel(
+        return Firebase.ai(backend = GenerativeBackend.agentPlatform()).generativeModel(
             modelName = remoteConfigDataSource.imageModelName(),
             generationConfig = generationConfig {
                 responseModalities = listOf(
