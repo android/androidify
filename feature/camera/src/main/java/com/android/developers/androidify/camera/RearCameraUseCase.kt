@@ -30,6 +30,9 @@ import androidx.window.core.ExperimentalWindowApi
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.android.scopes.ViewModelScoped
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
@@ -51,7 +54,8 @@ class RearCameraUseCase @Inject constructor(@ApplicationContext context: Context
     private val rearDisplayOperation =
         WindowAreaCapability.Operation.OPERATION_TRANSFER_ACTIVITY_TO_AREA
 
-    private var isSessionActive = false
+    private val _isSessionActive = MutableStateFlow(false)
+    val isSessionActive: StateFlow<Boolean> = _isSessionActive.asStateFlow()
 
     fun init(activity: ComponentActivity) {
         activity.lifecycleScope.launch(Dispatchers.Main) {
@@ -75,8 +79,6 @@ class RearCameraUseCase @Inject constructor(@ApplicationContext context: Context
             capabilityStatus == WindowAreaCapability.Status.WINDOW_AREA_STATUS_ACTIVE
     }
 
-    fun isRearCameraActive(): Boolean = isSessionActive
-
     fun toggleRearCameraDisplay(activity: ComponentActivity) {
         if (capabilityStatus == WindowAreaCapability.Status.WINDOW_AREA_STATUS_ACTIVE) {
             if (windowAreaSession == null) {
@@ -85,7 +87,7 @@ class RearCameraUseCase @Inject constructor(@ApplicationContext context: Context
                 )
             }
             windowAreaSession?.close()
-            isSessionActive = false
+            _isSessionActive.value = false
         } else {
             windowAreaInfo?.token?.let { token ->
                 windowAreaController.transferActivityToWindowArea(
@@ -94,14 +96,17 @@ class RearCameraUseCase @Inject constructor(@ApplicationContext context: Context
                     executor = displayExecutor,
                     windowAreaSessionCallback = this,
                 )
-                isSessionActive = true
             }
         }
     }
 
-    override fun onSessionEnded(t: Throwable?) = Unit
+    override fun onSessionEnded(t: Throwable?) {
+        windowAreaSession = null
+        _isSessionActive.value = false
+    }
 
     override fun onSessionStarted(session: WindowAreaSession) {
         windowAreaSession = session
+        _isSessionActive.value = true
     }
 }

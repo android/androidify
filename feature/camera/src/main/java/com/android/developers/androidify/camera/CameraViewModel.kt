@@ -68,6 +68,7 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.tasks.await
 import timber.log.Timber
 import javax.inject.Inject
+import kotlin.coroutines.cancellation.CancellationException
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
@@ -118,6 +119,14 @@ class CameraViewModel
     private var mediaActionSound: MediaActionSound? = null
 
     private var autofocusRequestId: Int = 0
+
+    init {
+        viewModelScope.launch {
+            rearCameraUseCase.isSessionActive.collect { active ->
+                _uiState.update { it.copy(isRearCameraActive = active) }
+            }
+        }
+    }
 
     suspend fun bindToCamera() = suspendCancellableCoroutine { cont ->
         val job = viewModelScope.launch {
@@ -278,7 +287,6 @@ class CameraViewModel
 
     fun toggleRearDisplayFeature(activity: ComponentActivity) {
         rearCameraUseCase.toggleRearCameraDisplay(activity)
-        _uiState.update { it.copy(isRearCameraActive = rearCameraUseCase.isRearCameraActive()) }
     }
 
     fun calculateFoldingFeature(activity: ComponentActivity) {
@@ -329,8 +337,14 @@ class CameraViewModel
             // work to a background dispatcher.
             cameraImageAnalysisUseCase.analyze { imageProxy ->
                 imageProxy.image?.let { image ->
-                    val poseDetected = poseDetector.detectPersonInFrame(image, imageProxy.imageInfo)
-                    _uiState.update { it.copy(detectedPose = poseDetected) }
+                    try {
+                        val poseDetected = poseDetector.detectPersonInFrame(image, imageProxy.imageInfo)
+                        _uiState.update { it.copy(detectedPose = poseDetected) }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        Timber.w(e, "Pose detection failed for a frame")
+                    }
                 }
             }
         }

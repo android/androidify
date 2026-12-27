@@ -18,7 +18,9 @@
 package com.android.developers.androidify.camera
 
 import android.Manifest
+import android.content.Intent
 import android.net.Uri
+import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.LocalActivity
 import androidx.camera.core.SurfaceRequest
@@ -44,13 +46,16 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -102,7 +107,11 @@ fun CameraPreviewScreen(
                 )
                 .sharedBoundsWithDefaults(rememberSharedContentState(SharedElementKey.CaptureImageToDetails)),
         ) {
-            val cameraPermissionState = rememberPermissionState(Manifest.permission.CAMERA)
+            val context = LocalContext.current
+            var permissionDenied by rememberSaveable { mutableStateOf(false) }
+            val cameraPermissionState = rememberPermissionState(Manifest.permission.CAMERA) { granted ->
+                permissionDenied = !granted
+            }
             if (cameraPermissionState.status.isGranted) {
                 val uiState by viewModel.uiState.collectAsStateWithLifecycle()
                 val activity = LocalActivity.current as ComponentActivity
@@ -157,6 +166,20 @@ fun CameraPreviewScreen(
                         cameraPermissionState.launchPermissionRequest()
                     },
                     showRationale = cameraPermissionState.status.shouldShowRationale,
+                    onGrantClick = {
+                        // After a permanent denial Android no longer shows the dialog, so the
+                        // permission can only be granted in Settings.
+                        if (permissionDenied && !cameraPermissionState.status.shouldShowRationale) {
+                            context.startActivity(
+                                Intent(
+                                    Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                    Uri.fromParts("package", context.packageName, null),
+                                ),
+                            )
+                        } else {
+                            cameraPermissionState.launchPermissionRequest()
+                        }
+                    },
                 )
             }
         }
@@ -167,6 +190,7 @@ fun CameraPreviewScreen(
 private fun CameraPermissionGrant(
     launchPermissionRequest: () -> Unit,
     showRationale: Boolean,
+    onGrantClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     LaunchedEffect(showRationale) {
@@ -184,7 +208,7 @@ private fun CameraPermissionGrant(
     ) {
         Text(stringResource(R.string.camera_permission_rationale), textAlign = TextAlign.Center)
         Spacer(Modifier.height(16.dp))
-        Button(onClick = { launchPermissionRequest() }) {
+        Button(onClick = onGrantClick) {
             Text(stringResource(R.string.camera_permission_grant_button))
         }
     }
