@@ -19,6 +19,7 @@ import android.net.Uri
 import androidx.compose.material3.SnackbarHostState
 import com.android.developers.androidify.data.ConfigProvider
 import com.android.developers.androidify.data.InsufficientInformationException
+import com.android.developers.androidify.data.TextGenerationRepository
 import com.android.developers.testing.data.TestFileProvider
 import com.android.developers.testing.data.TestInternetConnectivityManager
 import com.android.developers.testing.network.TestRemoteConfigDataSource
@@ -26,6 +27,7 @@ import com.android.developers.testing.repository.FakeDropImageFactory
 import com.android.developers.testing.repository.FakeImageGenerationRepository
 import com.android.developers.testing.repository.TestTextGenerationRepository
 import com.android.developers.testing.util.MainDispatcherRule
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -235,4 +237,43 @@ class CreationViewModelTest {
         viewModel.onUndoPressed()
         assertEquals(null, viewModel.uiState.value.imageUri)
     }
+
+    @Test
+    fun cancel_clearsPromptProgress() = runTest {
+        val gate = CompletableDeferred<String?>()
+        val viewModel = createViewModel(
+            object : TextGenerationRepository {
+                override suspend fun getNextGeneratedBotPrompt() = gate.await()
+            },
+        )
+        viewModel.onPromptGenerationClicked()
+
+        viewModel.cancelInProgressTask()
+
+        assertEquals(false, viewModel.uiState.value.promptGenerationInProgress)
+    }
+
+    @Test
+    fun nullPrompt_clearsProgress() = runTest {
+        val viewModel = createViewModel(
+            object : TextGenerationRepository {
+                override suspend fun getNextGeneratedBotPrompt(): String? = null
+            },
+        )
+
+        viewModel.onPromptGenerationClicked()
+
+        assertEquals(false, viewModel.uiState.value.promptGenerationInProgress)
+    }
+
+    private fun createViewModel(textGenerationRepository: TextGenerationRepository) = CreationViewModel(
+        null,
+        internetConnectivityManager,
+        imageGenerationRepository,
+        textGenerationRepository,
+        TestFileProvider(),
+        FakeDropImageFactory(),
+        context = RuntimeEnvironment.getApplication(),
+        configProvider = ConfigProvider(TestRemoteConfigDataSource(false)),
+    )
 }
